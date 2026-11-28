@@ -177,10 +177,10 @@ export function initSchema() {
     CREATE TABLE IF NOT EXISTS jury_evaluation_scores (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       evaluation_id INTEGER NOT NULL REFERENCES jury_evaluations(id) ON DELETE CASCADE,
-      criterion_number INTEGER NOT NULL CHECK (criterion_number BETWEEN 1 AND 6),
+      question_id INTEGER NOT NULL REFERENCES nomination_questions(id) ON DELETE CASCADE,
       score INTEGER CHECK (score BETWEEN 1 AND 5),
       comment TEXT NOT NULL DEFAULT '',
-      UNIQUE (evaluation_id, criterion_number)
+      UNIQUE (evaluation_id, question_id)
     );
 
     CREATE TABLE IF NOT EXISTS evaluation_comments (
@@ -210,6 +210,24 @@ export function initSchema() {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+
+  // Migrate legacy criterion-based jury_evaluation_scores table if present
+  const scoreCols = db.prepare("PRAGMA table_info('jury_evaluation_scores')").all() as Array<{
+    name: string;
+  }>;
+  if (scoreCols.length > 0 && !scoreCols.some((c) => c.name === 'question_id')) {
+    db.exec(`
+      DROP TABLE jury_evaluation_scores;
+      CREATE TABLE jury_evaluation_scores (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        evaluation_id INTEGER NOT NULL REFERENCES jury_evaluations(id) ON DELETE CASCADE,
+        question_id INTEGER NOT NULL REFERENCES nomination_questions(id) ON DELETE CASCADE,
+        score INTEGER CHECK (score BETWEEN 1 AND 5),
+        comment TEXT NOT NULL DEFAULT '',
+        UNIQUE (evaluation_id, question_id)
+      );
+    `);
+  }
 }
 
 export function withTransaction<T>(fn: () => T): T {

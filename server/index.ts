@@ -415,10 +415,10 @@ app.get('/api/jury/nominees/:nomineeId', requireJury, (req, res) => {
   const savedScores = evaluation
     ? (db
         .prepare(
-          'SELECT criterion_number, score, comment FROM jury_evaluation_scores WHERE evaluation_id = ? ORDER BY criterion_number'
+          'SELECT question_id, score, comment FROM jury_evaluation_scores WHERE evaluation_id = ?'
         )
         .all(evaluation.id) as Array<{
-        criterion_number: number;
+        question_id: number;
         score: number | null;
         comment: string;
       }>)
@@ -496,10 +496,12 @@ app.get('/api/jury/nominees/:nomineeId', requireJury, (req, res) => {
       reopenedByAdmin: evaluation ? evaluation.reopened_by_admin === 1 : false,
       submittedAt: evaluation?.submitted_at ?? null,
       updatedAt: evaluation?.updated_at ?? null,
-      scores: [1, 2, 3, 4, 5, 6].map((num) => {
-        const s = savedScores.find((x) => x.criterion_number === num);
+      scores: questionsAndAnswers.map((qa) => {
+        const s = savedScores.find((x) => x.question_id === qa.question_id);
         return {
-          criterionNumber: num,
+          questionId: qa.question_id,
+          questionCode: qa.question_code,
+          questionTitle: qa.question_title,
           score: s?.score ?? null,
           comment: s?.comment ?? '',
         };
@@ -557,30 +559,50 @@ app.put('/api/jury/evaluations/:nomineeId', requireJury, (req, res) => {
     return;
   }
 
-  const normalizedScores: Array<{ criterionNumber: number; score: number | null; comment: string }> =
-    [1, 2, 3, 4, 5, 6].map((num) => {
-      const found = scoresInput.find((x: { criterionNumber?: number }) => Number(x.criterionNumber) === num);
+  const categoryQuestions = db
+    .prepare(
+      'SELECT id, question_code, question_title FROM nomination_questions WHERE category_id = ? ORDER BY sort_order'
+    )
+    .all(nominee.category_id) as Array<{ id: number; question_code: string; question_title: string }>;
+
+  let normalizedScores: Array<{
+    questionId: number;
+    questionCode: string;
+    questionTitle: string;
+    score: number | null;
+    comment: string;
+  }> = [];
+
+  try {
+    normalizedScores = categoryQuestions.map((q) => {
+      const found = scoresInput.find((x: { questionId?: number }) => Number(x.questionId) === q.id);
       const rawScore = found?.score;
       let validScore: number | null = null;
       if (rawScore !== null && rawScore !== undefined && rawScore !== '') {
         const parsed = Number(rawScore);
         if (!Number.isInteger(parsed) || parsed < 1 || parsed > 5) {
-          throw new Error(`Invalid score for Criterion ${num}. Must be an integer from 1 to 5.`);
+          throw new Error(`Invalid score for Question ${q.question_title}. Must be an integer from 1 to 5.`);
         }
         validScore = parsed;
       }
       return {
-        criterionNumber: num,
+        questionId: q.id,
+        questionCode: q.question_code,
+        questionTitle: q.question_title,
         score: validScore,
         comment: String(found?.comment ?? ''),
       };
     });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid score input.' });
+    return;
+  }
 
   if (action === 'submit') {
-    const missing = normalizedScores.filter((s) => s.score === null).map((s) => s.criterionNumber);
+    const missing = normalizedScores.filter((s) => s.score === null).map((s) => s.questionCode);
     if (missing.length > 0) {
       res.status(400).json({
-        error: `All 6 criterion ratings (1–5) are required before submitting. Missing: Criterion ${missing.join(', ')}.`,
+        error: `All ${categoryQuestions.length} question ratings (1–5) are required before submitting. Missing: Question ${missing.join(', ')}.`,
       });
       return;
     }
@@ -595,10 +617,13 @@ app.put('/api/jury/evaluations/:nomineeId', requireJury, (req, res) => {
   const status: 'not_started' | 'in_progress' | 'completed' =
     action === 'submit' ? 'completed' : hasAnyContent ? 'in_progress' : 'not_started';
 
-  // Per Section 6: Do not calculate the final score until all six ratings are submitted
+  // Final score = average across all category questions (calculated only when all ratings are submitted)
   const totalScore =
     action === 'submit' ? normalizedScores.reduce((acc, s) => acc + (s.score ?? 0), 0) : null;
-  const averageScore = totalScore !== null ? Number((totalScore / 6).toFixed(2)) : null;
+  const averageScore =
+    totalScore !== null && categoryQuestions.length > 0
+      ? Number((totalScore / categoryQuestions.length).toFixed(2))
+      : null;
   const isLocked = action === 'submit' ? 1 : 0;
 
   const evalId = withTransaction(() => {
@@ -626,14 +651,14 @@ app.put('/api/jury/evaluations/:nomineeId', requireJury, (req, res) => {
     }
 
     const upsertScore = db.prepare(
-      `INSERT INTO jury_evaluation_scores (evaluation_id, criterion_number, score, comment)
+      `INSERT INTO jury_evaluation_scores (evaluation_id, question_id, score, comment)
        VALUES (?, ?, ?, ?)
-       ON CONFLICT(evaluation_id, criterion_number) DO UPDATE SET
+       ON CONFLICT(evaluation_id, question_id) DO UPDATE SET
          score = excluded.score,
          comment = excluded.comment`
     );
     for (const s of normalizedScores) {
-      upsertScore.run(id, s.criterionNumber, s.score, s.comment);
+      upsertScore.run(id, s.questionId, s.score, s.comment);
     }
 
     if (overallComment.trim().length > 0) {
@@ -650,7 +675,7 @@ app.put('/api/jury/evaluations/:nomineeId', requireJury, (req, res) => {
       action: action === 'submit' ? 'EVALUATION_SUBMITTED' : 'EVALUATION_SAVED',
       entityType: 'jury_evaluation',
       entityId: id,
-      details: { nomineeId, status, totalScore },
+      details: { nomineeId, status, averageScore, totalScore },
     });
 
     return id;
@@ -1226,7 +1251,7 @@ app.get('/api/admin/evaluations', requireAdmin, (_req, res) => {
           overallComment: je.overallComment,
           isLocked: je.isLocked,
           submittedAt: je.submittedAt,
-          criteriaScores: je.criteriaScores,
+          questionScores: je.questionScores,
         });
       }
     }

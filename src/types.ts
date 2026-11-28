@@ -87,8 +87,10 @@ export interface EvaluationCriterion {
   maxScore: number;
 }
 
-export interface CriterionScore {
-  criterionNumber: number;
+export interface QuestionScore {
+  questionId: number;
+  questionCode: string;
+  questionTitle: string;
   score: number | null;
   comment: string;
 }
@@ -122,7 +124,7 @@ export interface JuryNomineeDetail {
     reopenedByAdmin: boolean;
     submittedAt: string | null;
     updatedAt: string | null;
-    scores: CriterionScore[];
+    scores: QuestionScore[];
   };
   categoryNavigation: {
     currentPosition: number;
@@ -223,7 +225,7 @@ export interface CategoryConsolidatedResult {
   expectedEvaluationsCount: number;
   completedEvaluationsCount: number;
   allRequiredEvaluationsCompleted: boolean;
-  criteria: Array<{ criterionNumber: number; name: string; description: string }>;
+  questions: Array<{ questionId: number; questionCode: string; questionTitle: string }>;
   nominees: Array<{
     nomineeId: number;
     submissionId: string;
@@ -234,8 +236,14 @@ export interface CategoryConsolidatedResult {
     country: string;
     assignedJuryCount: number;
     completedEvaluationsCount: number;
+    averageFinalScore: number | null;
     averageTotalScore: number | null;
-    averageCriterionScores: Array<{ criterionNumber: number; averageScore: number | null }>;
+    averageQuestionScores: Array<{
+      questionId: number;
+      questionCode: string;
+      questionTitle: string;
+      averageScore: number | null;
+    }>;
     rank: number | null;
     isTie: boolean;
     tieLabel: string | null;
@@ -250,7 +258,7 @@ export interface CategoryConsolidatedResult {
       submittedAt: string | null;
       isLocked: boolean;
       evaluationId: number | null;
-      criteriaScores: CriterionScore[];
+      questionScores: QuestionScore[];
     }>;
   }>;
 }

@@ -17,6 +17,7 @@ import {
   Paperclip,
   Save,
   Send,
+  Star,
   User,
   XCircle,
 } from 'lucide-react';
@@ -28,7 +29,7 @@ import {
   LinkifiedText,
   StatusBadge,
 } from '../../components/ui';
-import type { CriterionScore, EvidenceAttachment, JuryNomineeDetail } from '../../types';
+import type { EvidenceAttachment, JuryNomineeDetail, QuestionScore } from '../../types';
 
 const RATING_SCALE = [
   { value: 1, label: 'Poor' },
@@ -54,7 +55,7 @@ export function JuryEvaluationPage({
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Local editable state
-  const [scores, setScores] = useState<CriterionScore[]>([]);
+  const [scores, setScores] = useState<QuestionScore[]>([]);
   const [overallComment, setOverallComment] = useState('');
   const [dirty, setDirty] = useState(false);
 
@@ -100,25 +101,27 @@ export function JuryEvaluationPage({
     detail && detail.evaluationPeriodOpen && !detail.evaluation.isLocked
   );
 
+  const totalQuestions = detail?.questionsAndAnswers.length ?? 0;
+
   const ratedCount = useMemo(
     () => scores.filter((s) => s.score !== null).length,
     [scores]
   );
 
-  const allSixRated = ratedCount === 6;
+  const allQuestionsRated = totalQuestions > 0 && ratedCount === totalQuestions;
 
-  function updateCriterionScore(criterionNumber: number, value: number) {
+  function updateQuestionScore(questionId: number, value: number) {
     if (!canEdit) return;
     setScores((prev) =>
-      prev.map((s) => (s.criterionNumber === criterionNumber ? { ...s, score: value } : s))
+      prev.map((s) => (s.questionId === questionId ? { ...s, score: value } : s))
     );
     setDirty(true);
   }
 
-  function updateCriterionComment(criterionNumber: number, comment: string) {
+  function updateQuestionComment(questionId: number, comment: string) {
     if (!canEdit) return;
     setScores((prev) =>
-      prev.map((s) => (s.criterionNumber === criterionNumber ? { ...s, comment } : s))
+      prev.map((s) => (s.questionId === questionId ? { ...s, comment } : s))
     );
     setDirty(true);
   }
@@ -179,13 +182,20 @@ export function JuryEvaluationPage({
     }
   }
 
+  function scrollToQuestion(questionId: number) {
+    const el = document.getElementById(`question-card-${questionId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
   if (loading) {
     return (
       <div className="mx-auto max-w-7xl space-y-6">
         <div className="h-16 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" />
         <div className="grid gap-6 lg:grid-cols-12">
-          <div className="h-[600px] animate-pulse rounded-2xl bg-white ring-1 ring-slate-200 lg:col-span-7" />
-          <div className="h-[600px] animate-pulse rounded-2xl bg-white ring-1 ring-slate-200 lg:col-span-5" />
+          <div className="h-[600px] animate-pulse rounded-2xl bg-white ring-1 ring-slate-200 lg:col-span-8" />
+          <div className="h-[400px] animate-pulse rounded-2xl bg-white ring-1 ring-slate-200 lg:col-span-4" />
         </div>
       </div>
     );
@@ -213,7 +223,6 @@ export function JuryEvaluationPage({
     questionsAndAnswers,
     evidenceAttachments,
     declarations,
-    criteria,
     evaluation,
     categoryNavigation,
     evaluationPeriodOpen,
@@ -292,10 +301,10 @@ export function JuryEvaluationPage({
         </div>
       )}
 
-      {/* Main Two-Column Reading + Scoring Layout */}
+      {/* Main Layout: Questions + Inline Scoring on Left, Sticky Summary on Right */}
       <div className="grid gap-8 lg:grid-cols-12 lg:items-start">
-        {/* LEFT COLUMN: Complete Nomination Dossier (Optimized for Long-Form Reading) */}
-        <div className="min-w-0 space-y-6 lg:col-span-7 xl:col-span-7">
+        {/* LEFT COLUMN: Dossier + Inline Per-Question 1-5 Scoring */}
+        <div className="min-w-0 space-y-6 lg:col-span-8">
           {/* Section A – Nomination Information */}
           <section className="rounded-2xl bg-white p-6 shadow-xs ring-1 ring-slate-200/90">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
@@ -378,41 +387,114 @@ export function JuryEvaluationPage({
             </div>
           </section>
 
-          {/* Section B – Nominee Responses */}
-          <section className="space-y-4">
-            <div className="flex items-center justify-between px-1">
+          {/* Section B – Nominee Responses + Per-Question 1-5 Scoring */}
+          <section className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <h2 className="text-base font-bold text-[#0F1B2D]">
-                Section B – Nominee Responses ({questionsAndAnswers.length} Category Questions)
+                Section B – Nominee Responses & Question Scoring ({questionsAndAnswers.length} Questions)
               </h2>
+              <span className="text-xs font-medium text-slate-500">
+                Rate each response from 1 to 5 directly below the answer
+              </span>
             </div>
 
-            {questionsAndAnswers.map((qa) => (
-              <article
-                key={qa.questionId}
-                className="rounded-2xl bg-white p-6 shadow-xs ring-1 ring-slate-200/90"
-              >
-                {/* Distinct Question Header */}
-                <div className="rounded-xl border border-slate-200/80 bg-[#F8F9FB] p-4">
-                  <div className="text-xs font-bold uppercase tracking-wider text-[#9A7411]">
-                    Question {qa.questionTitle}
-                  </div>
-                  <p className="mt-1.5 text-sm font-semibold leading-relaxed text-[#0F1B2D]">
-                    {qa.questionPrompt}
-                  </p>
-                  {qa.evidenceGuidance && (
-                    <div className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50/80 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200/70">
-                      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#9A7411]" />
-                      <span>{qa.evidenceGuidance}</span>
-                    </div>
-                  )}
-                </div>
+            {questionsAndAnswers.map((qa) => {
+              const current = scores.find((s) => s.questionId === qa.questionId) ?? {
+                questionId: qa.questionId,
+                questionCode: qa.questionCode,
+                questionTitle: qa.questionTitle,
+                score: null,
+                comment: '',
+              };
+              const selectedScale = RATING_SCALE.find((r) => r.value === current.score);
 
-                {/* Complete Unmodified Answer Body */}
-                <div className="mt-4 px-1">
-                  <LinkifiedText text={qa.answerText} />
-                </div>
-              </article>
-            ))}
+              return (
+                <article
+                  key={qa.questionId}
+                  id={`question-card-${qa.questionId}`}
+                  className="scroll-mt-6 overflow-hidden rounded-2xl bg-white shadow-xs ring-1 ring-slate-200/90"
+                >
+                  <div className="p-6">
+                    {/* Distinct Question Header */}
+                    <div className="rounded-xl border border-slate-200/80 bg-[#F8F9FB] p-4">
+                      <div className="text-xs font-bold uppercase tracking-wider text-[#9A7411]">
+                        Question {qa.questionTitle}
+                      </div>
+                      <p className="mt-1.5 text-sm font-semibold leading-relaxed text-[#0F1B2D]">
+                        {qa.questionPrompt}
+                      </p>
+                      {qa.evidenceGuidance && (
+                        <div className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50/80 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200/70">
+                          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#9A7411]" />
+                          <span>{qa.evidenceGuidance}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Complete Unmodified Answer Body */}
+                    <div className="mt-4 px-1">
+                      <LinkifiedText text={qa.answerText} />
+                    </div>
+                  </div>
+
+                  {/* Inline 1-5 Rating Bar Directly Below Answer */}
+                  <div className="border-t border-slate-200/90 bg-[#F8F9FB] px-6 py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#0F1B2D]">
+                        <Star className="h-3.5 w-3.5 text-[#C59B27]" />
+                        Score for Question {qa.questionCode} (1 to 5)
+                      </div>
+                      {selectedScale ? (
+                        <span className="rounded-md bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-[#9A7411] ring-1 ring-amber-200">
+                          {selectedScale.value} – {selectedScale.label}
+                        </span>
+                      ) : (
+                        <span className="text-xs font-medium text-slate-400">Not rated yet</span>
+                      )}
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-5 gap-2">
+                      {RATING_SCALE.map((opt) => {
+                        const active = current.score === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            disabled={!canEdit}
+                            onClick={() => updateQuestionScore(qa.questionId, opt.value)}
+                            className={`flex flex-col items-center justify-center rounded-xl px-2 py-2.5 text-center transition-all ${
+                              active
+                                ? 'bg-[#0F1B2D] text-[#E5BE53] shadow-sm ring-2 ring-[#C59B27]'
+                                : canEdit
+                                  ? 'border border-slate-200 bg-white text-slate-700 hover:border-[#0F1B2D]/40 hover:bg-slate-50'
+                                  : 'border border-slate-100 bg-slate-100 text-slate-400 cursor-not-allowed'
+                            }`}
+                          >
+                            <span className="text-sm font-bold">{opt.value}</span>
+                            <span
+                              className={`mt-0.5 hidden text-[10px] leading-tight sm:block ${
+                                active ? 'text-slate-200' : 'text-slate-500'
+                              }`}
+                            >
+                              {opt.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <textarea
+                      rows={2}
+                      disabled={!canEdit}
+                      value={current.comment}
+                      onChange={(e) => updateQuestionComment(qa.questionId, e.target.value)}
+                      placeholder={`Optional evaluation note for Question ${qa.questionCode}...`}
+                      className="mt-3 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#0F1B2D] outline-none transition focus:border-[#0F1B2D] disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-75"
+                    />
+                  </div>
+                </article>
+              );
+            })}
           </section>
 
           {/* Section C – Supporting Documents */}
@@ -517,184 +599,134 @@ export function JuryEvaluationPage({
           </section>
         </div>
 
-        {/* RIGHT COLUMN: Sticky Independent Jury Scoring Panel */}
-        <aside className="space-y-5 lg:sticky lg:top-6 lg:col-span-5 xl:col-span-5">
+        {/* RIGHT COLUMN: Sticky Score Tracker & Final Average Summary */}
+        <aside className="space-y-3.5 lg:sticky lg:top-4 lg:col-span-4 lg:max-h-[calc(100vh-5.75rem)] lg:overflow-y-auto lg:pr-1">
           {/* Rating Scale Legend */}
-          <div className="rounded-2xl bg-[#0F1B2D] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-[#0F1B2D] p-4 text-white shadow-sm">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold">Jury Evaluation & Scoring</h2>
+              <h2 className="text-sm font-bold">Evaluation Scorecard</h2>
               <span className="rounded-full bg-[#C59B27]/20 px-2.5 py-0.5 text-xs font-semibold text-[#E5BE53]">
-                {ratedCount} / 6 Rated
+                {ratedCount} / {totalQuestions} Rated
               </span>
             </div>
-            <div className="mt-3 grid grid-cols-5 gap-1.5 text-center text-[11px]">
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
+              Rate each question response (1–5). The final score is the average of all question ratings.
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px]">
               {RATING_SCALE.map((r) => (
-                <div key={r.value} className="rounded-lg bg-white/10 px-1 py-1.5">
-                  <div className="font-bold text-[#E5BE53]">{r.value}</div>
-                  <div className="mt-0.5 leading-tight text-slate-200">{r.label}</div>
+                <div
+                  key={r.value}
+                  className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-slate-200"
+                >
+                  <span className="font-bold text-[#E5BE53]">{r.value}</span>
+                  <span>{r.label}</span>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* 6 Evaluation Criteria */}
-          <div className="space-y-3.5">
-            {criteria.map((crit) => {
-              const current = scores.find((s) => s.criterionNumber === crit.criterionNumber) ?? {
-                criterionNumber: crit.criterionNumber,
-                score: null,
-                comment: '',
-              };
-              const selectedScale = RATING_SCALE.find((r) => r.value === current.score);
+          {/* Question-by-Question Navigator & Score Summary */}
+          <div className="rounded-2xl bg-white p-4 shadow-xs ring-1 ring-slate-200/90">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+              Per-Question Scores (Click to Jump)
+            </h3>
 
-              return (
-                <div
-                  key={crit.criterionNumber}
-                  className="rounded-2xl bg-white p-5 shadow-xs ring-1 ring-slate-200/90"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-bold text-[#0F1B2D]">{crit.name}</h3>
-                      {crit.description && (
-                        <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                          {crit.description}
-                        </p>
-                      )}
-                    </div>
-                    {selectedScale && (
-                      <span className="shrink-0 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-[#9A7411] ring-1 ring-amber-200">
-                        {selectedScale.value} – {selectedScale.label}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* 1-5 Selector Buttons */}
-                  <div className="mt-3.5 grid grid-cols-5 gap-2">
-                    {RATING_SCALE.map((opt) => {
-                      const active = current.score === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          disabled={!canEdit}
-                          onClick={() => updateCriterionScore(crit.criterionNumber, opt.value)}
-                          title={`${opt.value} – ${opt.label}`}
-                          className={`flex flex-col items-center justify-center rounded-xl py-2.5 text-sm font-bold transition-all ${
-                            active
-                              ? 'bg-[#0F1B2D] text-[#E5BE53] shadow-sm ring-2 ring-[#C59B27]'
-                              : canEdit
-                                ? 'border border-slate-200 bg-slate-50/80 text-slate-700 hover:border-[#0F1B2D]/40 hover:bg-white'
-                                : 'border border-slate-100 bg-slate-50 text-slate-400 cursor-not-allowed'
-                          }`}
-                        >
-                          <span>{opt.value}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <textarea
-                    rows={2}
-                    disabled={!canEdit}
-                    value={current.comment}
-                    onChange={(e) => updateCriterionComment(crit.criterionNumber, e.target.value)}
-                    placeholder={`Optional comment for ${crit.name}...`}
-                    className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs text-[#0F1B2D] outline-none transition focus:border-[#0F1B2D] focus:bg-white disabled:cursor-not-allowed disabled:opacity-70"
-                  />
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Overall Evaluation Summary Card */}
-          <div className="rounded-2xl bg-white p-5 shadow-xs ring-1 ring-slate-200/90">
-            <h3 className="text-sm font-bold text-[#0F1B2D]">Overall Evaluation Summary</h3>
-
-            <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
-              {criteria.map((c) => {
-                const val = scores.find((s) => s.criterionNumber === c.criterionNumber)?.score;
+            <div className="mt-2.5 space-y-1.5">
+              {questionsAndAnswers.map((qa) => {
+                const s = scores.find((x) => x.questionId === qa.questionId);
                 return (
-                  <div
-                    key={c.criterionNumber}
-                    className="rounded-lg bg-slate-50 p-2 text-center ring-1 ring-slate-200/70"
+                  <button
+                    key={qa.questionId}
+                    type="button"
+                    onClick={() => scrollToQuestion(qa.questionId)}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-1.5 text-left text-xs ring-1 ring-slate-200/70 transition hover:bg-slate-100"
                   >
-                    <div className="text-[10px] font-semibold text-slate-500">
-                      C{c.criterionNumber}
-                    </div>
-                    <div className="mt-0.5 text-sm font-bold text-[#0F1B2D]">
-                      {val !== null && val !== undefined ? val : '—'}
-                    </div>
-                  </div>
+                    <span className="truncate font-medium text-[#0F1B2D]">
+                      {qa.questionTitle}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-md px-2 py-0.5 font-bold ${
+                        s?.score !== null && s?.score !== undefined
+                          ? 'bg-[#0F1B2D] text-[#E5BE53]'
+                          : 'bg-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {s?.score !== null && s?.score !== undefined ? `${s.score} / 5` : '—'}
+                    </span>
+                  </button>
                 );
               })}
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-[#F8F9FB] p-4 ring-1 ring-slate-200/80">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Total Score (Max 30)
+            {/* Final Score Box (Average) */}
+            <div className="mt-3.5 rounded-xl bg-[#F8F9FB] p-3.5 ring-1 ring-slate-200/80">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Final Score (Average)
+                  </div>
+                  <div className="mt-0.5 text-xl font-bold text-[#0F1B2D]">
+                    {isCompleted && evaluation.averageScore !== null
+                      ? `${evaluation.averageScore.toFixed(2)} / 5.00`
+                      : 'Pending Submit'}
+                  </div>
                 </div>
-                <div className="mt-1 text-xl font-bold text-[#0F1B2D]">
-                  {isCompleted && evaluation.totalScore !== null
-                    ? `${evaluation.totalScore} / 30`
-                    : 'Pending Submit'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Average Score (Max 5)
-                </div>
-                <div className="mt-1 text-xl font-bold text-[#9A7411]">
-                  {isCompleted && evaluation.averageScore !== null
-                    ? `${evaluation.averageScore.toFixed(2)} / 5.00`
-                    : 'Pending Submit'}
-                </div>
+                {isCompleted && evaluation.totalScore !== null && (
+                  <div className="text-right">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                      Sum
+                    </div>
+                    <div className="mt-0.5 text-sm font-semibold text-slate-700">
+                      {evaluation.totalScore} / {totalQuestions * 5}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
             {!isCompleted && (
               <p className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                Final total and average scores are calculated only once all 6 ratings are submitted.
+                Final average score is calculated only once all {totalQuestions} question ratings are submitted.
               </p>
             )}
 
-            <div className="mt-4">
-              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+            <div className="mt-3">
+              <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-600">
                 Overall Evaluation Comment
               </label>
               <textarea
-                rows={3}
+                rows={2}
                 disabled={!canEdit}
                 value={overallComment}
                 onChange={(e) => {
                   setOverallComment(e.target.value);
                   setDirty(true);
                 }}
-                placeholder="Summarize strengths, risks, validation maturity, and jury remarks..."
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 text-sm text-[#0F1B2D] outline-none transition focus:border-[#0F1B2D] focus:bg-white disabled:cursor-not-allowed disabled:opacity-70"
+                placeholder="Summarize strengths, risks, validation maturity, and overall remarks..."
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs text-[#0F1B2D] outline-none transition focus:border-[#0F1B2D] focus:bg-white disabled:cursor-not-allowed disabled:opacity-70"
               />
             </div>
 
             {canEdit && (
-              <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+              <div className="mt-3 flex gap-2">
                 <button
                   type="button"
                   disabled={saving}
                   onClick={() => saveEvaluation('save')}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-[#0F1B2D] hover:bg-slate-50 disabled:opacity-60"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#0F1B2D] hover:bg-slate-50 disabled:opacity-60"
                 >
-                  <Save className="h-4 w-4" />
+                  <Save className="h-3.5 w-3.5" />
                   Save Draft
                 </button>
                 <button
                   type="button"
-                  disabled={saving || !allSixRated}
+                  disabled={saving || !allQuestionsRated}
                   onClick={() => setShowSubmitConfirm(true)}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#B8860B] px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#9A7008] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#B8860B] px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#9A7008] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Send className="h-4 w-4" />
-                  Submit Final Evaluation
+                  <Send className="h-3.5 w-3.5" />
+                  Submit Final
                 </button>
               </div>
             )}
@@ -702,7 +734,7 @@ export function JuryEvaluationPage({
         </aside>
       </div>
 
-      {/* Fixed Bottom Navigation & Action Bar (Section 7) */}
+      {/* Fixed Bottom Navigation & Action Bar */}
       <div className="fixed bottom-0 left-0 right-0 z-20 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-md lg:left-64">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -763,7 +795,7 @@ export function JuryEvaluationPage({
         </div>
       </div>
 
-      {/* Supporting Document Preview Modal (preserves current evaluation progress) */}
+      {/* Supporting Document Preview Modal */}
       <EvidenceViewerModal
         attachment={previewAttachment}
         onClose={() => setPreviewAttachment(null)}
@@ -773,7 +805,7 @@ export function JuryEvaluationPage({
       <ConfirmModal
         open={showSubmitConfirm}
         title="Submit Final Evaluation?"
-        message="Once submitted, this evaluation is marked Completed and locked against further edits unless reopened by the Administrator. All 6 criterion ratings will be finalized."
+        message={`Once submitted, all ${totalQuestions} question ratings will be finalized into an average score out of 5.00 and locked against further edits unless reopened by the Administrator.`}
         confirmLabel="Submit & Lock Evaluation"
         tone="gold"
         onCancel={() => setShowSubmitConfirm(false)}

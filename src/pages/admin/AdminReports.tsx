@@ -28,14 +28,14 @@ const REPORTS = [
     id: 'individual-evaluations',
     title: '3. Individual Jury Evaluation Reports',
     description:
-      'Detailed breakdown of every jury member’s Criterion 1–6 ratings, criterion comments, overall comments, total score, and submission timestamp.',
+      'Detailed breakdown of every jury member’s 1–5 ratings and comments per question, final average score (/5.00), overall comments, and submission timestamp.',
     icon: <Users className="h-5 w-5 text-[#0F1B2D]" />,
   },
   {
     id: 'consolidated-scoring',
     title: '4. Consolidated Jury Scoring Report',
     description:
-      'Nominee-level consolidated view combining individual jury totals, average criterion scores, average total score (/30), and category rank.',
+      'Nominee-level consolidated view combining individual jury average scores, per-question averages, final average score (/5.00), and category rank.',
     icon: <BarChart3 className="h-5 w-5 text-[#9A7411]" />,
   },
   {

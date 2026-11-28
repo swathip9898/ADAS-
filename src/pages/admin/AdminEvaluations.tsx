@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Eye, RotateCcw, Search, X } from 'lucide-react';
 import { api } from '../../api';
 import { ConfirmModal, StatusBadge } from '../../components/ui';
-import type { CriterionScore } from '../../types';
+import type { QuestionScore } from '../../types';
 
 interface AdminEvaluationRow {
   evaluationId: number | null;
@@ -23,7 +23,7 @@ interface AdminEvaluationRow {
   overallComment: string;
   isLocked: boolean;
   submittedAt: string | null;
-  criteriaScores: CriterionScore[];
+  questionScores: QuestionScore[];
 }
 
 export function AdminEvaluations() {
@@ -157,7 +157,7 @@ export function AdminEvaluations() {
                       <StatusBadge status={r.status} isLocked={r.isLocked} />
                     </td>
                     <td className="px-4 py-3.5 text-center font-semibold text-[#0F1B2D]">
-                      {r.totalScore !== null ? `${r.totalScore}/30` : '—'}
+                      {r.averageScore !== null ? `${r.averageScore.toFixed(2)} / 5.00` : '—'}
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <div className="flex items-center justify-end gap-2">
@@ -211,27 +211,29 @@ export function AdminEvaluations() {
             </div>
 
             <div className="mt-4 space-y-3">
-              {inspectRow.criteriaScores.map((cs) => (
+              {inspectRow.questionScores.map((qs) => (
                 <div
-                  key={cs.criterionNumber}
+                  key={qs.questionId}
                   className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/70"
                 >
-                  <div className="flex items-center justify-between text-xs font-bold text-[#0F1B2D]">
-                    <span>Criterion {cs.criterionNumber}</span>
-                    <span className="text-[#9A7411]">
-                      {cs.score !== null ? `${cs.score} / 5` : 'Not rated'}
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#0F1B2D]">
+                    <span>{qs.questionTitle}</span>
+                    <span className="shrink-0 text-[#9A7411]">
+                      {qs.score !== null ? `${qs.score} / 5` : 'Not rated'}
                     </span>
                   </div>
-                  {cs.comment && <p className="mt-1 text-xs text-slate-600">{cs.comment}</p>}
+                  {qs.comment && <p className="mt-1 text-xs text-slate-600">{qs.comment}</p>}
                 </div>
               ))}
             </div>
 
             <div className="mt-4 rounded-xl bg-[#F8F9FB] p-4 ring-1 ring-slate-200">
               <div className="flex items-center justify-between text-sm font-bold text-[#0F1B2D]">
-                <span>Total Score</span>
+                <span>Final Score (Average)</span>
                 <span>
-                  {inspectRow.totalScore !== null ? `${inspectRow.totalScore} / 30` : 'Pending Submit'}
+                  {inspectRow.averageScore !== null
+                    ? `${inspectRow.averageScore.toFixed(2)} / 5.00`
+                    : 'Pending Submit'}
                 </span>
               </div>
               {inspectRow.overallComment && (

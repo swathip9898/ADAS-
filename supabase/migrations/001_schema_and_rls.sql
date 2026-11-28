@@ -140,14 +140,14 @@ CREATE TABLE IF NOT EXISTS public.jury_evaluations (
   UNIQUE (nominee_id, jury_member_id)
 );
 
--- 12. Jury Evaluation Scores
+-- 12. Jury Evaluation Scores (Per-Question 1-5 Ratings)
 CREATE TABLE IF NOT EXISTS public.jury_evaluation_scores (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   evaluation_id UUID NOT NULL REFERENCES public.jury_evaluations(id) ON DELETE CASCADE,
-  criterion_number INTEGER NOT NULL CHECK (criterion_number BETWEEN 1 AND 6),
+  question_id UUID NOT NULL REFERENCES public.nomination_questions(id) ON DELETE CASCADE,
   score INTEGER CHECK (score BETWEEN 1 AND 5),
   comment TEXT NOT NULL DEFAULT '',
-  UNIQUE (evaluation_id, criterion_number)
+  UNIQUE (evaluation_id, question_id)
 );
 
 -- 13. Evaluation Comments & Audit Trail

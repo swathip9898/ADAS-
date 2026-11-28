@@ -235,9 +235,9 @@ export function JuryNomineeList({
                     <td className="px-5 py-4">
                       <div className="flex flex-col items-start gap-1">
                         <StatusBadge status={nom.evaluationStatus} isLocked={nom.isLocked} />
-                        {nom.evaluationStatus === 'completed' && nom.totalScore !== null && (
+                        {nom.evaluationStatus === 'completed' && nom.averageScore !== null && (
                           <span className="text-xs font-semibold text-emerald-700">
-                            Score: {nom.totalScore}/30
+                            Final Avg: {nom.averageScore.toFixed(2)} / 5.00
                           </span>
                         )}
                       </div>

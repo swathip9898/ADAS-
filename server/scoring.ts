@@ -1,6 +1,14 @@
 import * as XLSX from 'xlsx';
 import { db } from './db.ts';
 
+export interface QuestionScoreRow {
+  questionId: number;
+  questionCode: string;
+  questionTitle: string;
+  score: number | null;
+  comment: string;
+}
+
 export interface JuryScoreRow {
   juryMemberId: number;
   juryName: string;
@@ -12,7 +20,7 @@ export interface JuryScoreRow {
   submittedAt: string | null;
   isLocked: boolean;
   evaluationId: number | null;
-  criteriaScores: Array<{ criterionNumber: number; score: number | null; comment: string }>;
+  questionScores: QuestionScoreRow[];
 }
 
 export interface ConsolidatedNomineeResult {
@@ -25,8 +33,14 @@ export interface ConsolidatedNomineeResult {
   country: string;
   assignedJuryCount: number;
   completedEvaluationsCount: number;
+  averageFinalScore: number | null;
   averageTotalScore: number | null;
-  averageCriterionScores: Array<{ criterionNumber: number; averageScore: number | null }>;
+  averageQuestionScores: Array<{
+    questionId: number;
+    questionCode: string;
+    questionTitle: string;
+    averageScore: number | null;
+  }>;
   rank: number | null;
   isTie: boolean;
   tieLabel: string | null;
@@ -42,7 +56,11 @@ export interface CategoryConsolidatedResult {
   expectedEvaluationsCount: number;
   completedEvaluationsCount: number;
   allRequiredEvaluationsCompleted: boolean;
-  criteria: Array<{ criterionNumber: number; name: string; description: string }>;
+  questions: Array<{
+    questionId: number;
+    questionCode: string;
+    questionTitle: string;
+  }>;
   nominees: ConsolidatedNomineeResult[];
 }
 
@@ -57,14 +75,14 @@ export function computeConsolidatedResults(): CategoryConsolidatedResult[] {
     .all() as Array<{ id: number; name: string; track_name: string }>;
 
   return categories.map((cat) => {
-    const criteria = db
+    const questions = db
       .prepare(
-        `SELECT criterion_number, name, description
-         FROM evaluation_criteria
+        `SELECT id, question_code, question_title
+         FROM nomination_questions
          WHERE category_id = ?
-         ORDER BY criterion_number`
+         ORDER BY sort_order`
       )
-      .all(cat.id) as Array<{ criterion_number: number; name: string; description: string }>;
+      .all(cat.id) as Array<{ id: number; question_code: string; question_title: string }>;
 
     const assignedJury = db
       .prepare(
@@ -117,31 +135,30 @@ export function computeConsolidatedResults(): CategoryConsolidatedResult[] {
 
     const scoresByEvalId = new Map<
       number,
-      Array<{ criterionNumber: number; score: number | null; comment: string }>
+      Map<number, { score: number | null; comment: string }>
     >();
+
     if (evals.length > 0) {
       const scoreRows = db
         .prepare(
-          `SELECT jes.evaluation_id, jes.criterion_number, jes.score, jes.comment
+          `SELECT jes.evaluation_id, jes.question_id, jes.score, jes.comment
            FROM jury_evaluation_scores jes
            JOIN jury_evaluations je ON je.id = jes.evaluation_id
            JOIN nominees n ON n.id = je.nominee_id
-           WHERE n.category_id = ?
-           ORDER BY jes.criterion_number`
+           WHERE n.category_id = ?`
         )
         .all(cat.id) as Array<{
         evaluation_id: number;
-        criterion_number: number;
+        question_id: number;
         score: number | null;
         comment: string;
       }>;
 
       for (const sr of scoreRows) {
         if (!scoresByEvalId.has(sr.evaluation_id)) {
-          scoresByEvalId.set(sr.evaluation_id, []);
+          scoresByEvalId.set(sr.evaluation_id, new Map());
         }
-        scoresByEvalId.get(sr.evaluation_id)!.push({
-          criterionNumber: sr.criterion_number,
+        scoresByEvalId.get(sr.evaluation_id)!.set(sr.question_id, {
           score: sr.score,
           comment: sr.comment,
         });
@@ -155,9 +172,18 @@ export function computeConsolidatedResults(): CategoryConsolidatedResult[] {
         const ev = evals.find(
           (e) => e.nominee_id === nom.id && e.jury_member_id === j.jury_member_id
         );
-        const cScores = ev
-          ? scoresByEvalId.get(ev.id) ?? []
-          : [1, 2, 3, 4, 5, 6].map((n) => ({ criterionNumber: n, score: null, comment: '' }));
+        const evalMap = ev ? scoresByEvalId.get(ev.id) : undefined;
+
+        const questionScores: QuestionScoreRow[] = questions.map((q) => {
+          const found = evalMap?.get(q.id);
+          return {
+            questionId: q.id,
+            questionCode: q.question_code,
+            questionTitle: q.question_title,
+            score: found?.score ?? null,
+            comment: found?.comment ?? '',
+          };
+        });
 
         return {
           juryMemberId: j.jury_member_id,
@@ -170,17 +196,24 @@ export function computeConsolidatedResults(): CategoryConsolidatedResult[] {
           submittedAt: ev?.submitted_at ?? null,
           isLocked: ev ? ev.is_locked === 1 : false,
           evaluationId: ev?.id ?? null,
-          criteriaScores: [1, 2, 3, 4, 5, 6].map((n) => {
-            const found = cScores.find((x) => x.criterionNumber === n);
-            return found ?? { criterionNumber: n, score: null, comment: '' };
-          }),
+          questionScores,
         };
       });
 
       const completedRows = juryEvaluations.filter(
-        (je) => je.status === 'completed' && je.totalScore !== null
+        (je) => je.status === 'completed' && je.averageScore !== null
       );
       categoryCompletedCount += completedRows.length;
+
+      const averageFinalScore =
+        completedRows.length > 0
+          ? Number(
+              (
+                completedRows.reduce((acc, r) => acc + (r.averageScore ?? 0), 0) /
+                completedRows.length
+              ).toFixed(2)
+            )
+          : null;
 
       const averageTotalScore =
         completedRows.length > 0
@@ -192,12 +225,14 @@ export function computeConsolidatedResults(): CategoryConsolidatedResult[] {
             )
           : null;
 
-      const averageCriterionScores = [1, 2, 3, 4, 5, 6].map((cNum) => {
+      const averageQuestionScores = questions.map((q) => {
         const vals = completedRows
-          .map((r) => r.criteriaScores.find((s) => s.criterionNumber === cNum)?.score ?? null)
+          .map((r) => r.questionScores.find((s) => s.questionId === q.id)?.score ?? null)
           .filter((v): v is number => v !== null);
         return {
-          criterionNumber: cNum,
+          questionId: q.id,
+          questionCode: q.question_code,
+          questionTitle: q.question_title,
           averageScore:
             vals.length > 0
               ? Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2))
@@ -215,8 +250,9 @@ export function computeConsolidatedResults(): CategoryConsolidatedResult[] {
         country: nom.country,
         assignedJuryCount: assignedJury.length,
         completedEvaluationsCount: completedRows.length,
+        averageFinalScore,
         averageTotalScore,
-        averageCriterionScores,
+        averageQuestionScores,
         rank: null,
         isTie: false,
         tieLabel: null,
@@ -232,15 +268,14 @@ export function computeConsolidatedResults(): CategoryConsolidatedResult[] {
 
     // Only calculate final category ranking when ALL required jury evaluations are completed
     if (allRequiredEvaluationsCompleted) {
-      nomineeResults.sort((a, b) => (b.averageTotalScore ?? -1) - (a.averageTotalScore ?? -1));
+      nomineeResults.sort((a, b) => (b.averageFinalScore ?? -1) - (a.averageFinalScore ?? -1));
       let currentRank = 1;
       for (let i = 0; i < nomineeResults.length; i++) {
-        if (i > 0 && nomineeResults[i].averageTotalScore !== nomineeResults[i - 1].averageTotalScore) {
+        if (i > 0 && nomineeResults[i].averageFinalScore !== nomineeResults[i - 1].averageFinalScore) {
           currentRank = i + 1;
         }
         nomineeResults[i].rank = currentRank;
       }
-      // Mark ties explicitly without inventing tie-breaking rules
       const rankCounts = new Map<number, number>();
       for (const nr of nomineeResults) {
         if (nr.rank !== null) rankCounts.set(nr.rank, (rankCounts.get(nr.rank) ?? 0) + 1);
@@ -262,10 +297,10 @@ export function computeConsolidatedResults(): CategoryConsolidatedResult[] {
       expectedEvaluationsCount,
       completedEvaluationsCount: categoryCompletedCount,
       allRequiredEvaluationsCompleted,
-      criteria: criteria.map((c) => ({
-        criterionNumber: c.criterion_number,
-        name: c.name,
-        description: c.description,
+      questions: questions.map((q) => ({
+        questionId: q.id,
+        questionCode: q.question_code,
+        questionTitle: q.question_title,
       })),
       nominees: nomineeResults,
     };
@@ -367,54 +402,37 @@ export function buildExportBuffer(reportType: ReportType, format: 'xlsx' | 'csv'
       .all() as Array<Record<string, unknown>>;
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Category Nominations');
   } else if (reportType === 'individual-evaluations') {
-    const evals = db
-      .prepare(
-        `SELECT n.nomination_reference_id, n.submission_id, t.name as track_name, c.name as category_name,
-                n.company_name, (n.first_name || ' ' || n.last_name) as nominee_name,
-                u.full_name as jury_name, u.email as jury_email,
-                je.status, je.total_score, je.average_score, je.overall_comment, je.submitted_at, je.id as eval_id
-         FROM jury_evaluations je
-         JOIN nominees n ON n.id = je.nominee_id
-         JOIN award_tracks t ON t.id = n.track_id
-         JOIN award_categories c ON c.id = n.category_id
-         JOIN jury_members jm ON jm.id = je.jury_member_id
-         JOIN users u ON u.id = jm.user_id
-         ORDER BY c.sort_order, n.company_name, u.full_name`
-      )
-      .all() as Array<Record<string, unknown>>;
+    const consolidated = computeConsolidatedResults();
+    const rows: Array<Record<string, unknown>> = [];
 
-    const rows = evals.map((ev) => {
-      const scores = db
-        .prepare(
-          'SELECT criterion_number, score, comment FROM jury_evaluation_scores WHERE evaluation_id = ? ORDER BY criterion_number'
-        )
-        .all(ev.eval_id as number) as Array<{
-        criterion_number: number;
-        score: number | null;
-        comment: string;
-      }>;
-      const obj: Record<string, unknown> = {
-        'Nomination Reference ID': ev.nomination_reference_id,
-        'Submission ID': ev.submission_id,
-        'Award Track': ev.track_name,
-        'Award Category': ev.category_name,
-        'Company Name': ev.company_name,
-        'Nominee Name': ev.nominee_name,
-        'Jury Member': ev.jury_name,
-        'Jury Email': ev.jury_email,
-        Status: ev.status,
-      };
-      for (let i = 1; i <= 6; i++) {
-        const s = scores.find((x) => x.criterion_number === i);
-        obj[`Criterion ${i} Score`] = s?.score ?? '';
-        obj[`Criterion ${i} Comment`] = s?.comment ?? '';
+    for (const cat of consolidated) {
+      for (const nom of cat.nominees) {
+        for (const je of nom.juryEvaluations) {
+          if (!je.evaluationId) continue;
+          const obj: Record<string, unknown> = {
+            'Nomination Reference ID': nom.nominationReferenceId,
+            'Submission ID': nom.submissionId,
+            'Award Track': cat.trackName,
+            'Award Category': cat.categoryName,
+            'Company Name': nom.companyName,
+            'Nominee Name': nom.nomineeName,
+            'Jury Member': je.juryName,
+            'Jury Email': je.juryEmail,
+            Status: je.status,
+          };
+          je.questionScores.forEach((qs, idx) => {
+            obj[`Q${idx + 1} (${qs.questionTitle}) Score`] = qs.score ?? '';
+            obj[`Q${idx + 1} Comment`] = qs.comment ?? '';
+          });
+          obj['Final Average Score (/5.00)'] = je.averageScore ?? '';
+          obj['Total Points'] = je.totalScore ?? '';
+          obj['Overall Comment'] = je.overallComment ?? '';
+          obj['Submitted At'] = je.submittedAt ?? '';
+          rows.push(obj);
+        }
       }
-      obj['Total Score (/30)'] = ev.total_score ?? '';
-      obj['Average Score (/5)'] = ev.average_score ?? '';
-      obj['Overall Comment'] = ev.overall_comment ?? '';
-      obj['Submitted At'] = ev.submitted_at ?? '';
-      return obj;
-    });
+    }
+
     if (rows.length === 0) {
       rows.push({
         'Nomination Reference ID': 'No jury evaluations recorded yet',
@@ -435,16 +453,18 @@ export function buildExportBuffer(reportType: ReportType, format: 'xlsx' | 'csv'
           'Nominee Name': nom.nomineeName,
           'Assigned Jury Count': nom.assignedJuryCount,
           'Completed Evaluations': nom.completedEvaluationsCount,
-          'Average Total Score (/30)': nom.averageTotalScore ?? 'Pending',
+          'Final Average Score (/5.00)': nom.averageFinalScore ?? 'Pending',
           'Jury Breakdown': nom.juryEvaluations
-            .map((j) => `${j.juryName}: ${j.totalScore !== null ? `${j.totalScore}/30` : j.status}`)
+            .map((j) =>
+              `${j.juryName}: ${j.averageScore !== null ? `${j.averageScore.toFixed(2)}/5.00` : j.status}`
+            )
             .join(' | '),
           'Category Ranking': cat.allRequiredEvaluationsCompleted
             ? nom.tieLabel || `#${nom.rank}`
             : 'Pending category completion',
         };
-        nom.averageCriterionScores.forEach((cs) => {
-          base[`Avg Criterion ${cs.criterionNumber}`] = cs.averageScore ?? '';
+        nom.averageQuestionScores.forEach((qs, idx) => {
+          base[`Avg Q${idx + 1} (${qs.questionCode})`] = qs.averageScore ?? '';
         });
         rows.push(base);
       }
@@ -466,13 +486,12 @@ export function buildExportBuffer(reportType: ReportType, format: 'xlsx' | 'csv'
           'Submission ID': nom.submissionId,
           'Company Name': nom.companyName,
           'Nominee Name': nom.nomineeName,
-          'Average Total Score (/30)': nom.averageTotalScore ?? 'Pending',
+          'Final Average Score (/5.00)': nom.averageFinalScore ?? 'Pending',
         });
       }
     }
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Category Rankings');
   } else {
-    // pending-evaluations
     const consolidated = computeConsolidatedResults();
     const rows: Array<Record<string, unknown>> = [];
     for (const cat of consolidated) {

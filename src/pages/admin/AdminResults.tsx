@@ -93,9 +93,9 @@ export function AdminResults() {
                     <th className="px-5 py-3.5">Category Rank</th>
                     <th className="px-5 py-3.5">Nominee & Company</th>
                     <th className="px-5 py-3.5 text-center">Jury Progress</th>
-                    <th className="px-5 py-3.5">Individual Jury Scores</th>
-                    <th className="px-5 py-3.5">Avg Criterion Scores (1–6)</th>
-                    <th className="px-5 py-3.5 text-right">Avg Total Score</th>
+                    <th className="px-5 py-3.5">Individual Jury Averages</th>
+                    <th className="px-5 py-3.5">Avg Score Per Question</th>
+                    <th className="px-5 py-3.5 text-right">Final Avg Score</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -161,8 +161,8 @@ export function AdminResults() {
                                         : 'text-slate-400'
                                   }`}
                                 >
-                                  {je.status === 'completed' && je.totalScore !== null
-                                    ? `${je.totalScore}/30`
+                                  {je.status === 'completed' && je.averageScore !== null
+                                    ? `${je.averageScore.toFixed(2)} / 5.00`
                                     : je.status === 'in_progress'
                                       ? 'In Progress'
                                       : 'Not Started'}
@@ -174,15 +174,16 @@ export function AdminResults() {
                       </td>
 
                       <td className="px-5 py-4">
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {nom.averageCriterionScores.map((cs) => (
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {nom.averageQuestionScores.map((qs) => (
                             <div
-                              key={cs.criterionNumber}
+                              key={qs.questionId}
+                              title={qs.questionTitle}
                               className="rounded bg-slate-50 px-2 py-1 text-center text-[11px] ring-1 ring-slate-200/70"
                             >
-                              <span className="text-slate-400">C{cs.criterionNumber}: </span>
+                              <span className="text-slate-400">{qs.questionCode}: </span>
                               <span className="font-semibold text-[#0F1B2D]">
-                                {cs.averageScore !== null ? cs.averageScore.toFixed(1) : '—'}
+                                {qs.averageScore !== null ? qs.averageScore.toFixed(1) : '—'}
                               </span>
                             </div>
                           ))}
@@ -190,15 +191,17 @@ export function AdminResults() {
                       </td>
 
                       <td className="px-5 py-4 text-right">
-                        {nom.averageTotalScore !== null ? (
+                        {nom.averageFinalScore !== null ? (
                           <div>
                             <div className="inline-flex items-center gap-1 text-base font-bold text-[#0F1B2D]">
                               <Award className="h-4 w-4 text-[#C59B27]" />
-                              {nom.averageTotalScore.toFixed(2)} / 30
+                              {nom.averageFinalScore.toFixed(2)} / 5.00
                             </div>
-                            <div className="text-[11px] text-slate-500">
-                              Avg {(nom.averageTotalScore / 6).toFixed(2)} / 5.00
-                            </div>
+                            {nom.averageTotalScore !== null && (
+                              <div className="text-[11px] text-slate-500">
+                                Avg sum: {nom.averageTotalScore.toFixed(1)}
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <span className="text-xs text-slate-400">Awaiting scores</span>
