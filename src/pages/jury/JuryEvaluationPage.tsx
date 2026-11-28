@@ -110,6 +110,16 @@ export function JuryEvaluationPage({
 
   const allQuestionsRated = totalQuestions > 0 && ratedCount === totalQuestions;
 
+  const liveSum = useMemo(
+    () => scores.reduce((acc, s) => acc + (s.score ?? 0), 0),
+    [scores]
+  );
+
+  const liveAverage = useMemo(() => {
+    if (ratedCount === 0) return null;
+    return Number((liveSum / ratedCount).toFixed(2));
+  }, [liveSum, ratedCount]);
+
   function updateQuestionScore(questionId: number, value: number) {
     if (!canEdit) return;
     setScores((prev) =>
@@ -663,21 +673,29 @@ export function JuryEvaluationPage({
               <div className="flex items-center justify-between">
                 <div>
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                    Final Score (Average)
+                    {isCompleted || allQuestionsRated
+                      ? 'Final Score (Average)'
+                      : ratedCount > 0
+                        ? `Live Average (${ratedCount}/${totalQuestions} Rated)`
+                        : 'Final Score (Average)'}
                   </div>
                   <div className="mt-0.5 text-xl font-bold text-[#0F1B2D]">
                     {isCompleted && evaluation.averageScore !== null
                       ? `${evaluation.averageScore.toFixed(2)} / 5.00`
-                      : 'Pending Submit'}
+                      : liveAverage !== null
+                        ? `${liveAverage.toFixed(2)} / 5.00`
+                        : 'Not Rated Yet'}
                   </div>
                 </div>
-                {isCompleted && evaluation.totalScore !== null && (
+                {(isCompleted ? evaluation.totalScore !== null : ratedCount > 0) && (
                   <div className="text-right">
                     <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
                       Sum
                     </div>
                     <div className="mt-0.5 text-sm font-semibold text-slate-700">
-                      {evaluation.totalScore} / {totalQuestions * 5}
+                      {isCompleted && evaluation.totalScore !== null
+                        ? `${evaluation.totalScore} / ${totalQuestions * 5}`
+                        : `${liveSum} / ${ratedCount * 5}`}
                     </div>
                   </div>
                 )}
@@ -687,7 +705,9 @@ export function JuryEvaluationPage({
             {!isCompleted && (
               <p className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-500">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                Final average score is calculated only once all {totalQuestions} question ratings are submitted.
+                {allQuestionsRated
+                  ? `All ${totalQuestions} questions rated. Click "Submit Final" to save and lock.`
+                  : `Rate all ${totalQuestions} questions (${totalQuestions - ratedCount} remaining) to submit your final score.`}
               </p>
             )}
 
